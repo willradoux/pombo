@@ -1,0 +1,10 @@
+.git
+node_modules
+dist
+coverage
+.env*
+!.env.defaults
+*.log
+.validation
+docs
+test

@@ -1,0 +1,39 @@
+name: CI
+on:
+  push:
+    branches: [main, develop, 'feature/**', 'release/**', 'hotfix/**']
+  pull_request:
+    branches: [main, develop]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pombo_test
+          POSTGRES_PASSWORD: pombo_test_local
+          POSTGRES_DB: pombo_test
+        ports: ['55439:5432']
+        options: --health-cmd "pg_isready -U pombo_test -d pombo_test" --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://pombo_test:pombo_test_local@127.0.0.1:55439/pombo_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test -- --runInBand
+      - run: npm run build
+      - run: npm run db:migrate
+      - run: npm run test:e2e -- --runInBand
+      - run: docker build --target runtime -t pombo:check .

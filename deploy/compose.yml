@@ -1,0 +1,71 @@
+name: pombo
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    mem_limit: ${POSTGRES_MEMORY_LIMIT:-512m}
+    cpus: ${POSTGRES_CPU_LIMIT:-0.20}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_DB: ${POSTGRES_DB:?required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  migrate:
+    image: ghcr.io/willradoux/pombo:${IMAGE_TAG:?required}-migrate
+    profiles: [migration]
+    mem_limit: ${MIGRATE_MEMORY_LIMIT:-512m}
+    cpus: ${MIGRATE_CPU_LIMIT:-0.25}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?required}
+    networks: [internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    logging: *logging
+  app:
+    image: ghcr.io/willradoux/pombo:${IMAGE_TAG:?required}
+    restart: unless-stopped
+    init: true
+    mem_limit: ${API_MEMORY_LIMIT:-256m}
+    cpus: ${API_CPU_LIMIT:-0.30}
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3300
+      TRUST_PROXY: 1
+    networks:
+      internal:
+      web:
+        aliases: [pombo]
+    labels:
+      devops.project: pombo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 60s
+    logging: *logging
+networks:
+  internal:
+    internal: true
+  web:
+    external: true
+volumes:
+  pgdata:
