@@ -1,0 +1,61 @@
+name: Deploy VPS
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Published image tag (sha-xxxxxxx)'
+        type: string
+        required: true
+      migrations_applied:
+        description: 'Migrations for this version applied successfully with backup available'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: deploy-pombo-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate version and migration confirmation
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          MIGRATIONS_APPLIED: ${{ inputs.migrations_applied }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_TAG" =~ ^sha-[0-9a-f]{7}$ ]] || { echo '::error::Invalid image tag'; exit 1; }
+          [[ "$MIGRATIONS_APPLIED" == true ]] || { echo '::error::Apply migrations and confirm before deployment'; exit 1; }
+          revision=$(git rev-parse --verify "${IMAGE_TAG#sha-}^{commit}")
+          git merge-base --is-ancestor "$revision" origin/main || { echo '::error::Version must belong to main'; exit 1; }
+      - name: Deploy with pinned SSH host key
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_PORT: ${{ vars.VPS_SSH_PORT || '22' }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$VPS_HOST" && -n "$VPS_SSH_KEY" && -n "$VPS_KNOWN_HOSTS" ]] || { echo '::error::Configure VPS_HOST, VPS_SSH_KEY and VPS_KNOWN_HOSTS'; exit 1; }
+          [[ "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || { echo '::error::Invalid SSH host'; exit 1; }
+          [[ "$VPS_SSH_PORT" =~ ^[0-9]{1,5}$ ]] || { echo '::error::Invalid SSH port'; exit 1; }
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          ssh -i "$ssh_dir/key" -p "$VPS_SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=15 "deploy@$VPS_HOST" "deploy pombo $IMAGE_TAG"
+      - name: Deployment summary
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: echo "Deployment requested for pombo ${IMAGE_TAG}; server healthcheck passed." >> "$GITHUB_STEP_SUMMARY"

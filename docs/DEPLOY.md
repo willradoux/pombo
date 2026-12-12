@@ -50,3 +50,17 @@ API e worker no mesmo container: API_MEMORY_LIMIT=256m e API_CPU_LIMIT=0.30. Pos
 WORKER_CONCURRENCY=2, QUEUE_POLL_INTERVAL_MS=30000, QUEUE_BATCH_SIZE=10, QUEUE_MAX_PENDING=1000, DB_POOL_MAX=3. Todos são configuráveis e validados. O heap V8 de 192 MiB não equivale ao RSS; caso haja OOM, rever o orçamento antes do release. Logs têm rotação 10 MiB x 3 por container.
 
 Pendências para produção: domínio, credenciais SMTP, secrets/acesso GHCR e instalação do Compose na VPS; retenção de mensagens e medição de carga. Não vincular Observe nesta entrega.
+
+## Workflows do GitHub
+
+- CI: PRs para develop/main e pushes nessas branches; lint, testes, migrations em banco temporário, build das duas imagens e smoke test com 256 MiB/0,30 CPU. Features com PR não executam dois pipelines idênticos.
+- Publish release images: execução manual na main; reutiliza o CI completo e publica imagens runtime e migrate com a mesma tag sha-xxxxxxx. Nenhuma imagem é publicada a partir de uma feature.
+- Deploy VPS: execução manual na main, ambiente production, versão publicada e confirmação das migrations. Verifica que o commit pertence à main, usa host SSH fixado em known_hosts e executa apenas deploy pombo <tag>. O script da VPS verifica health e faz rollback da aplicação em caso de falha.
+
+Secrets no ambiente production: VPS_HOST, VPS_KNOWN_HOSTS e VPS_SSH_KEY (chave exclusiva do usuário deploy para a Pombo). VPS_SSH_PORT é variável opcional, padrão 22. Nunca usar a chave administrativa will nem reaproveitar chaves de outros projetos. O primeiro deploy depende da instalação de /srv/apps/pombo e da autorização da chave pública no servidor.
+
+main e develop exigem PR, CI verify e resolução de conversas, sem force push ou exclusão. As proteções incluem administradores; não foi exigida aprovação de outra pessoa para permitir manutenção individual.
+
+Os workflows manuais aparecem no Actions após serem integrados à main. Publicar código na feature não faz deploy nem envia e-mails.
+
+Referências: [workflows reutilizáveis](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows) e [publicação no GHCR](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images).
