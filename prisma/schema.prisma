@@ -1,0 +1,74 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+datasource db {
+  provider = "postgresql"
+}
+
+model ApiKey {
+  id        String   @id @default(uuid())
+  name      String
+  hash      String   @unique
+  senders   String[]
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  emails    Email[]
+}
+
+model Email {
+  id             String   @id @default(uuid())
+  apiKeyId       String
+  apiKey         ApiKey   @relation(fields: [apiKeyId], references: [id], onDelete: Restrict)
+  idempotencyKey String
+  payloadHash    String
+  from           String
+  to             String[]
+  subject        String
+  text           String?
+  html           String?
+  status         String   @default("queued")
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  attempts       Int @default(0)
+  nextAttemptAt  DateTime @default(now()) @db.Timestamptz(3)
+  lockedAt       DateTime? @db.Timestamptz(3)
+  lastError      String?
+  sentAt         DateTime? @db.Timestamptz(3)
+  @@unique([apiKeyId, idempotencyKey])
+  @@index([createdAt, id])
+  @@index([status, createdAt])
+}
+enum SubmissionStatus {
+  QUEUED
+  SENT
+  FAILED
+  SPAM
+}
+model Form {
+  id String @id @default(uuid())
+  name String
+  recipientEmail String
+  allowedOrigins String[] @default([])
+  redirectUrl String?
+  active Boolean @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  submissions Submission[]
+}
+model Submission {
+  id String @id @default(uuid())
+  formId String
+  form Form @relation(fields: [formId], references: [id], onDelete: Cascade)
+  data Json
+  subject String
+  replyTo String?
+  ip String?
+  userAgent String?
+  status SubmissionStatus @default(QUEUED)
+  attempts Int @default(0)
+  lastError String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  sentAt DateTime? @db.Timestamptz(3)
+  @@index([formId, createdAt, id])
+  @@index([status, createdAt])
+}
