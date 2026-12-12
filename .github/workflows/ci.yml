@@ -37,3 +37,16 @@ jobs:
       - run: npm run db:migrate
       - run: npm run test:e2e -- --runInBand
       - run: docker build --target runtime -t pombo:check .
+      - name: Smoke test under container limits
+        run: |
+          cid=$(docker run -d --network host --memory=256m --cpus=0.30 --read-only --tmpfs /tmp --env DATABASE_URL --env ADMIN_API_KEY=ci-only-admin-key-for-container-smoke-test --env MAIL_TRANSPORT=disabled --env MAIL_WORKER_ENABLED=false pombo:check)
+          trap 'docker rm -f "$cid" >/dev/null' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3300/ready; then
+              docker stats --no-stream --format '{{.MemUsage}}' "$cid"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs "$cid"
+          exit 1
